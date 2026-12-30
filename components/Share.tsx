@@ -11,8 +11,17 @@ const MAX_SHARE = 300e6;
 /** Phones and tablets get the system share sheet, with Save Image in it. Computers just download. */
 const canShare = (file: File) => matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.({ files: [file] });
 
-export function Share({ item, space }: { item: Item; space: Space }) {
-  const [state, setState] = useState<"" | "busy" | "ready" | "failed">("");
+/** What the NAS answers when an album's owner hasn't allowed downloads. */
+const NO_PERMISSION = 804;
+
+const NOTES = {
+  ready: "Ready. Tap Share again.",
+  failed: "Couldn't get this file. Try again.",
+  locked: "This album's owner hasn't allowed downloads.",
+};
+
+export function Share({ item, space, locked }: { item: Item; space: Space; locked: boolean }) {
+  const [state, setState] = useState<"" | "busy" | keyof typeof NOTES>("");
   const file = useRef<File>(null);
   const load = useRef<AbortController>(null);
   const [touch, setTouch] = useState(false);
@@ -20,6 +29,12 @@ export function Share({ item, space }: { item: Item; space: Space }) {
     setTouch(matchMedia("(pointer: coarse)").matches && !!navigator.canShare);
     return () => load.current?.abort();
   }, []);
+
+  useEffect(() => {
+    if (state !== "failed" && state !== "locked") return;
+    const t = setTimeout(() => setState(""), 4000);
+    return () => clearTimeout(t);
+  }, [state]);
 
   function download() {
     const a = document.createElement("a");
@@ -43,16 +58,26 @@ export function Share({ item, space }: { item: Item; space: Space }) {
     setState("");
   }
 
+  /** Opens the file, or says why it can't. */
+  async function open(signal: AbortSignal) {
+    const res = await fetch(originalUrl(space, item), { signal });
+    if (res.ok) return res;
+    const { code } = await res.json().catch(() => ({}));
+    setState(code === NO_PERMISSION ? "locked" : "failed");
+    return null;
+  }
+
   async function press() {
+    if (locked) return setState("locked");
     if (file.current) return send(file.current);
     const type = item.k === "video" ? "video/mp4" : "image/jpeg";
-    if (!canShare(new File(["x"], item.fn, { type }))) return download();
     setState("busy");
     const ctl = (load.current = new AbortController());
     try {
-      const res = await fetch(originalUrl(space, item), { signal: ctl.signal });
-      if (!res.ok) throw new Error(String(res.status));
-      if (Number(res.headers.get("content-length")) > MAX_SHARE) {
+      const res = await open(ctl.signal);
+      if (!res) return;
+      if (!canShare(new File(["x"], item.fn, { type })) || Number(res.headers.get("content-length")) > MAX_SHARE) {
+        // The browser's own download asks again. This first try catches errors, which it would show badly.
         ctl.abort();
         return download();
       }
@@ -78,9 +103,7 @@ export function Share({ item, space }: { item: Item; space: Space }) {
         </button>
       </Glass>
       <div className="note" role="status">
-        {(state === "ready" || state === "failed") && (
-          <Glass>{state === "ready" ? "Ready. Tap Share again." : "Couldn't get this file. Try again."}</Glass>
-        )}
+        {state && state !== "busy" && <Glass>{NOTES[state]}</Glass>}
       </div>
     </>
   );

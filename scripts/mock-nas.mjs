@@ -31,6 +31,8 @@ const rawAlbum = (a) => ({
   additional: {
     thumbnail: a.items[0] ? { unit_id: a.items[0].id, cache_key: `${a.items[0].id}_1700000000` } : {},
     sharing_info: a.owner ? { owner: { id: 9, name: a.owner } } : {},
+    // Shared albums are view-only here.
+    ...(a.owner ? { access_permission: { view: true, download: false, upload: false, manage: false } } : {}),
   },
 });
 const thumbs = new Map();
@@ -154,6 +156,7 @@ const server = http.createServer(async (req, res) => {
   if (name.endsWith("Download.download")) {
     const unit = JSON.parse(p.unit_id)[0];
     if (!items.find((i) => i.id === unit)?.video) {
+      if (p.passphrase) return json({ success: false, error: { code: 804 } });
       res.setHeader("content-type", "application/octet-stream");
       const photo = await thumb(unit, "original");
       res.setHeader("content-length", photo.length);

@@ -323,7 +323,7 @@ export function Timeline({ onSignedOut }: { onSignedOut: () => void }) {
       </Glass>
 
       {open !== null && lib && thumbs && engine.current && (
-        <Viewer start={open} lib={lib} thumbs={thumbs} engine={engine.current} onClose={closed} />
+        <Viewer start={open} locked={!!album?.locked && tab === "albums"} lib={lib} thumbs={thumbs} engine={engine.current} onClose={closed} />
       )}
     </>
   );

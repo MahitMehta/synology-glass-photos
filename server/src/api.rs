@@ -77,7 +77,10 @@ pub async fn handle(req: Request<Incoming>, nas: Nas) -> Response<Content> {
     result.unwrap_or_else(|e| match e {
         Error::BadRequest => reply(StatusCode::BAD_REQUEST, &json!({ "error": "bad request" })),
         Error::Auth => with_session(reply(StatusCode::UNAUTHORIZED, &json!({ "error": "auth" })), None, secure),
-        Error::Nas(code) => reply(StatusCode::BAD_GATEWAY, &json!({ "error": "nas", "code": code })),
+        Error::Nas(code) => {
+            eprintln!("[nas] error {code} for {route}");
+            reply(StatusCode::BAD_GATEWAY, &json!({ "error": "nas", "code": code }))
+        }
         Error::Busy => reply(StatusCode::SERVICE_UNAVAILABLE, &json!({ "error": "unreachable" })),
         Error::Unreachable(why) => {
             eprintln!("[nas] {why}");
@@ -244,6 +247,13 @@ struct AlbumDetails {
     thumbnail: Option<RawCover>,
     #[serde(default, deserialize_with = "lenient")]
     sharing_info: Option<SharingInfo>,
+    #[serde(default, deserialize_with = "lenient")]
+    access_permission: Option<Access>,
+}
+
+#[derive(Deserialize)]
+struct Access {
+    download: bool,
 }
 
 #[derive(Deserialize)]
@@ -274,6 +284,9 @@ struct Album {
     name: String,
     count: u64,
     mine: bool,
+    /// Its owner allows looking, but not downloading.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    locked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     owner: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -282,12 +295,14 @@ struct Album {
 
 impl Album {
     fn new(a: RawAlbum, space: String, mine: bool) -> Self {
-        let (cover, sharing) = a.additional.map_or((None, None), |d| (d.thumbnail, d.sharing_info));
+        let (cover, sharing, access) =
+            a.additional.map_or((None, None, None), |d| (d.thumbnail, d.sharing_info, d.access_permission));
         Album {
             space,
             name: a.name,
             count: a.item_count,
             mine,
+            locked: !mine && access.is_some_and(|a| !a.download),
             owner: sharing.filter(|_| !mine).map(|s| s.owner.name),
             cover: cover.filter(|c| c.unit_id > 0 && !c.cache_key.is_empty()).map(|c| Cover { u: c.unit_id, ck: c.cache_key }),
         }
@@ -298,11 +313,7 @@ async fn all_albums(nas: &Nas, s: &Session, page: impl Fn() -> Params) -> Result
     const LIMIT: usize = 100;
     let mut out = Vec::new();
     loop {
-        let params = page()
-            .set("offset", out.len())
-            .set("limit", LIMIT)
-            .set("additional", r#"["thumbnail","sharing_info"]"#)
-            .text("sort_direction", "desc");
+        let params = page().set("offset", out.len()).set("limit", LIMIT).text("sort_direction", "desc");
         let List { list } = nas.call::<List<RawAlbum>>(params, Some(s)).await?;
         let last = list.len() < LIMIT;
         out.extend(list);
@@ -317,10 +328,15 @@ async fn albums(req: &Request<Incoming>, nas: &Nas) -> Reply {
     let s = session(req)?;
     let (theirs, own) = tokio::try_join!(
         all_albums(nas, &s, || {
-            Params::new("SYNO.Foto.Sharing.Misc", 2, "list_shared_with_me_album").text("sort_by", "share_modify_time")
+            Params::new("SYNO.Foto.Sharing.Misc", 2, "list_shared_with_me_album")
+                .text("sort_by", "share_modify_time")
+                .set("additional", r#"["thumbnail","sharing_info","access_permission"]"#)
         }),
         all_albums(nas, &s, || {
-            Params::new("SYNO.Foto.Browse.Album", 5, "list").text("sort_by", "create_time").text("category", "normal")
+            Params::new("SYNO.Foto.Browse.Album", 5, "list")
+                .text("sort_by", "create_time")
+                .text("category", "normal")
+                .set("additional", r#"["thumbnail","sharing_info"]"#)
         }),
     )?;
     let theirs = theirs.into_iter().filter_map(|mut a| {

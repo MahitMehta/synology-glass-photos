@@ -13,6 +13,8 @@ export interface Album {
   owner?: string;
   /** Belongs to the signed-in user, rather than shared with them. */
   mine: boolean;
+  /** Its owner allows looking, but not downloading. */
+  locked?: boolean;
   cover?: { u: number; ck: string };
 }
 export type ThumbSize = "sm" | "m" | "xl";

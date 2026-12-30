@@ -112,12 +112,15 @@ function Slide({ item, active, zoomed, lib, thumbs }: { item: Item; active: bool
 
 export function Viewer({
   start,
+  locked,
   lib,
   thumbs,
   engine,
   onClose,
 }: {
   start: number;
+  /** Downloads are off for this album. */
+  locked: boolean;
   lib: Library;
   thumbs: Thumbs;
   engine: Engine;
@@ -398,7 +401,7 @@ export function Viewer({
             const it = lib.items[i];
             return it ? (
               <div key={it.id} className={`slide ${d ? "" : "active"} ${it.k}`} style={{ left: `${d * 100}%` }}>
-                <Slide item={it} active={!d} zoomed={!d && zoomed} lib={lib} thumbs={thumbs} />
+                <Slide item={it} active={!d} zoomed={!d && zoomed && !locked} lib={lib} thumbs={thumbs} />
               </div>
             ) : null;
           })}
@@ -416,7 +419,7 @@ export function Viewer({
             <span>{timeFmt.format(when)}</span>
           </Glass>
         )}
-        {item && <Share key={item.id} item={item} space={lib.space} />}
+        {item && <Share key={item.id} locked={locked} item={item} space={lib.space} />}
         <Glass className="nav">
           <button aria-label="Previous" disabled={index === 0} onClick={() => void step(-1)}>
             <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
