@@ -1,0 +1,28 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: tar -czf app.tar.gz -C dist .
+      - if: github.event_name == 'push'
+        run: gh release create "build-${{ github.run_number }}" app.tar.gz --target "$GITHUB_SHA" --title "Build ${{ github.run_number }}" --notes ""
+        env:
+          GH_TOKEN: ${{ github.token }}
