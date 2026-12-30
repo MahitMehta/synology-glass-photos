@@ -3,10 +3,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { flushSync } from "react-dom";
 import type { Engine } from "@/lib/client/engine";
 import type { Library } from "@/lib/client/library";
+import { originalUrl, videoUrl } from "@/lib/client/media";
 import { thumbUrl, type Thumbs } from "@/lib/client/thumbs";
 import { pickSize, type Item } from "@/lib/types";
 import { Glass } from "./Glass";
-import { originalUrl, Share } from "./Share";
+import { Share } from "./Share";
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const shortDateFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -19,16 +20,6 @@ const clamp = (v: number, max: number) => Math.max(-max, Math.min(max, v));
 /** Past the limit, follow the finger at a third of its speed. */
 const resist = (v: number, max: number) => clamp(v, max) + (v - clamp(v, max)) / 3;
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/** Original if this browser can play it, else a version the NAS has already transcoded. */
-function videoQuality(i: Item) {
-  const codec = (i.vc ?? "").toLowerCase();
-  const probe = document.createElement("video");
-  const mp4 = /mp4|mov|m4v/.test((i.ct ?? "").toLowerCase());
-  if (mp4 && /h264|avc/.test(codec)) return "raw";
-  if (mp4 && /hevc|h265/.test(codec) && probe.canPlayType('video/mp4; codecs="hvc1.1.6.L120.90"')) return "raw";
-  return ["orig_h264", "high", "medium", "low", "mobile"].find((q) => i.vq?.includes(q)) ?? "raw";
-}
 
 /** HEIC only opens in Safari. */
 const canShow = (name: string) =>
@@ -103,7 +94,7 @@ function Slide({ item, active, zoomed, lib, thumbs }: { item: Item; active: bool
           autoPlay
           playsInline
           onLoadedMetadata={({ currentTarget: v }) => v.videoWidth && setRatio(v.videoWidth / v.videoHeight)}
-          src={`/api/video?space=${lib.space}&id=${item.id}&unit=${item.u}&quality=${videoQuality(item)}`}
+          src={videoUrl(lib.space, item)}
         />
       )}
     </div>
