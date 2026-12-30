@@ -16,7 +16,7 @@ const read = (k: string, d: string) => localStorage.getItem(k) ?? d;
 type Tab = "personal" | "shared" | "albums";
 const TABS: [Tab, string][] = [
   ["personal", "Personal"],
-  ["shared", "Shared Space"],
+  ["shared", "Shared"],
   ["albums", "Albums"],
 ];
 const mb = (b: number) => (b >= 1e9 ? `${+(b / 1e9).toFixed(1)} GB` : `${b < 1e7 ? +(b / 1e6).toFixed(1) : Math.round(b / 1e6)} MB`);
@@ -242,19 +242,22 @@ export function Timeline({ onSignedOut }: { onSignedOut: () => void }) {
           </dl>
           <label className="row">
             Storage limit
-            <select
-              defaultValue={readLimit()}
-              onChange={async (e) => {
-                const n = Number(e.target.value);
-                saveLimit(n);
-                thumbs?.setLimit(n);
-                setMenu((await thumbs?.stats()) ?? null);
-              }}
-            >
-              {LIMITS.map((n) => (
-                <option key={n} value={n}>{mb(n)}</option>
-              ))}
-            </select>
+            <span className="select">
+              <select
+                defaultValue={readLimit()}
+                onChange={async (e) => {
+                  const n = Number(e.target.value);
+                  saveLimit(n);
+                  thumbs?.setLimit(n);
+                  setMenu((await thumbs?.stats()) ?? null);
+                }}
+              >
+                {LIMITS.map((n) => (
+                  <option key={n} value={n}>{mb(n)}</option>
+                ))}
+              </select>
+              <svg viewBox="0 0 24 24" aria-hidden><path d="M7 10l5 5 5-5" /></svg>
+            </span>
           </label>
           <button
             onClick={async () => {

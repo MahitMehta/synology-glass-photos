@@ -10,6 +10,11 @@
   --solid: rgba(250, 250, 252, 0.96);
   --blue: #0071e3;
   --red: #d70015;
+  /* Distance from each screen edge, clear of notches, rounded corners and the home indicator. */
+  --top: max(18px, env(safe-area-inset-top));
+  --left: max(18px, env(safe-area-inset-left));
+  --right: max(18px, env(safe-area-inset-right));
+  --bottom: max(18px, calc(env(safe-area-inset-bottom) - 6px));
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -65,7 +70,7 @@ svg path { fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: 
 .scroller canvas { position: sticky; top: 0; display: block; }
 .scroller canvas + div { margin-top: -100dvh; pointer-events: none; }
 .topfade { position: fixed; inset: 0 0 auto; height: 120px; pointer-events: none; background: linear-gradient(rgba(0, 0, 0, 0.5), transparent); }
-header { gap: 12px; position: fixed; top: max(18px, env(safe-area-inset-top)); left: 18px; right: 18px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+header { gap: 12px; position: fixed; top: var(--top); left: var(--left); right: var(--right); display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
 header > * { pointer-events: auto; }
 header h1 { margin: 0 auto 0 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 28px; line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; color: #fff; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.4); pointer-events: none; }
 
@@ -74,13 +79,14 @@ header h1 { margin: 0 auto 0 0; min-width: 0; overflow: hidden; text-overflow: e
 .round svg, .icon svg, .nav svg { width: 22px; height: 22px; }
 .round button:active, .icon:active:enabled, .nav button:active:enabled { background: var(--press); }
 
-.dock { position: fixed; bottom: max(22px, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; display: flex; align-items: center; padding: 5px; }
-.seg { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); }
-.seg button { position: relative; min-height: 44px; padding: 0 16px; white-space: nowrap; font-weight: 600; border-radius: 999px; }
+.dock { position: fixed; bottom: var(--bottom); left: var(--left); right: var(--right); width: fit-content; margin: 0 auto; display: flex; align-items: center; padding: 5px; }
+.dock .icon { flex: none; }
+.seg { position: relative; flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.seg button { position: relative; min-height: 44px; padding: 0 20px; white-space: nowrap; font-weight: 600; border-radius: 999px; }
 .seg i { position: absolute; inset: 0 66.667% 0 0; border-radius: 999px; background: var(--press); transition: transform 0.35s cubic-bezier(0.3, 1.35, 0.5, 1); }
 .sep { width: 1px; height: 22px; margin: 0 6px; background: var(--press); }
 
-.menu { position: fixed; top: 74px; right: 18px; width: 270px; border-radius: 26px; padding: 8px; background: color-mix(in srgb, var(--solid) 72%, transparent); animation: pop 0.28s cubic-bezier(0.3, 1.3, 0.5, 1); transform-origin: top right; }
+.menu { position: fixed; top: calc(var(--top) + 56px); right: var(--right); width: 270px; border-radius: 26px; padding: 8px; background: color-mix(in srgb, var(--solid) 72%, transparent); animation: pop 0.28s cubic-bezier(0.3, 1.3, 0.5, 1); transform-origin: top right; }
 .menu dl { margin: 8px 12px 10px; }
 .menu dt { font-size: 13px; color: var(--dim); }
 .menu dd { margin: 0 0 8px; font-weight: 600; }
@@ -89,7 +95,9 @@ header h1 { margin: 0 auto 0 0; min-width: 0; overflow: hidden; text-overflow: e
 .menu progress::-webkit-progress-value { background: var(--blue); border-radius: 6px; }
 .menu progress::-moz-progress-bar { background: var(--blue); }
 .menu .row { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 12px; }
-.menu select { min-height: 34px; padding: 0 10px; border: 0; border-radius: 12px; font: inherit; font-weight: 600; color: var(--fg); background: var(--press); }
+.select { position: relative; }
+.select svg { position: absolute; right: 10px; top: 50%; width: 18px; height: 18px; translate: 0 -50%; pointer-events: none; }
+.menu select { appearance: none; min-height: 34px; padding: 0 34px 0 14px; border: 0; border-radius: 12px; font: inherit; font-weight: 600; color: var(--fg); background: var(--press); }
 .menu select:focus-visible { outline: 3px solid var(--blue); }
 .menu button { display: block; width: 100%; min-height: 44px; padding: 0 12px; text-align: left; border-radius: 18px; }
 .menu button:hover { background: var(--press); }
@@ -102,7 +110,7 @@ header h1 { margin: 0 auto 0 0; min-width: 0; overflow: hidden; text-overflow: e
 .state button, .login button { pointer-events: auto; min-height: 44px; padding: 0 22px; border-radius: 999px; font-weight: 600; background: var(--blue); color: #fff; }
 
 /* Albums */
-.albums { position: fixed; inset: 0; overflow-y: auto; padding: 92px 18px 120px; background: var(--bg); }
+.albums { position: fixed; inset: 0; overflow-y: auto; padding: 92px var(--right) 120px var(--left); background: var(--bg); }
 .albums h2 { margin: 18px 0 12px; font-size: 22px; letter-spacing: -0.01em; }
 .albums ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 22px 16px; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); }
 .albums li button { display: block; width: 100%; text-align: left; border-radius: 20px; }
@@ -128,7 +136,7 @@ header h1 { margin: 0 auto 0 0; min-width: 0; overflow: hidden; text-overflow: e
 .media { grid-area: 1 / 1; max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
 img.media { height: auto; -webkit-user-drag: none; }
 .nopreview { color: #ddd; padding: 24px; }
-.viewer-bar { position: fixed; top: max(18px, env(safe-area-inset-top)); left: 18px; right: 18px; display: flex; justify-content: space-between; align-items: center; gap: 10px; transition: opacity 0.2s; pointer-events: none; }
+.viewer-bar { position: fixed; top: var(--top); left: var(--left); right: var(--right); display: flex; justify-content: space-between; align-items: center; gap: 10px; transition: opacity 0.2s; pointer-events: none; }
 .viewer-bar > * { pointer-events: auto; }
 .viewer-bar.hidden { opacity: 0; }
 .viewer-bar.hidden > * { pointer-events: none; }
@@ -150,12 +158,17 @@ img.media { height: auto; -webkit-user-drag: none; }
 .error { min-height: 21px; text-align: center; font-weight: 600; }
 
 @media (max-width: 600px) {
-  .seg button { padding: 0 11px; font-size: 14px; }
-  .dock .icon { width: 38px; }
-  .sep { margin: 0 2px; }
+  /* One width for every tab, so the bar doesn't jump when the zoom buttons come and go. */
+  .dock { width: auto; max-width: 400px; }
+  .seg button { padding: 0; font-size: 14px; }
+  .sep { margin: 0 4px; }
   header h1 { font-size: 24px; }
   .viewer-bar .nav { display: none; }
   .scrubber { width: 40px; }
+}
+@media (max-width: 350px) {
+  .seg button { font-size: 13px; }
+  .dock .icon { width: 38px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
