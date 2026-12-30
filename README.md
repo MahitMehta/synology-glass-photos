@@ -5,11 +5,11 @@ A fast, minimal web client for Synology Photos, with an interface inspired by iO
 - Timeline, albums, photo viewer and video, at 120 fps with tens of thousands of photos
 - Thumbnails are recompressed and cached in the browser, with a storage limit you choose
 - Backs off when the NAS is busy
-- Server with no runtime dependencies, using about 60 MB of memory
+- A single small server written in Rust, using about 10 MB of memory
 
 ## Run
 
-Requires Node.js 22.13 or later.
+Requires Node.js 22.12 or later and [Rust](https://rustup.rs) to build.
 
 ```sh
 npm install
@@ -19,7 +19,7 @@ npm run build && npm start   # http://localhost:3210
 
 ## Run on a Synology NAS
 
-Install Node.js 22 from Package Center, then over SSH:
+For Intel and AMD models. Nothing else needs installing. Over SSH:
 
 ```sh
 mkdir -p ~/glass-photos && cd ~/glass-photos
@@ -45,7 +45,7 @@ NAS_URL=http://127.0.0.1:5055 npm run dev
 npm test
 ```
 
-Next.js builds the interface as static files. `server/` serves them and passes requests on to
-the Synology Photos API.
+Next.js builds the interface as static files. The Rust server in `server/` serves them and
+passes requests on to the Synology Photos API. `npm run build:nas` builds for the NAS from any machine.
 
 Not affiliated with Synology.

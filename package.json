@@ -1,14 +1,15 @@
 {
   "name": "synology-glass-photos",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
-    "dev": "PORT=3212 node --watch --experimental-strip-types --env-file-if-exists=.env.local server/main.ts & next dev -H 127.0.0.1 -p 3210; kill $!",
+    "dev": "set -a; [ ! -f .env.local ] || . ./.env.local; set +a; PORT=3212 cargo run --manifest-path server/Cargo.toml & next dev -H 127.0.0.1 -p 3210; kill $!",
     "build": "next build && node scripts/build.mjs",
-    "start": "node --env-file-if-exists=.env.local dist/server.mjs",
+    "start": "set -a; [ ! -f .env.local ] || . ./.env.local; set +a; exec dist/glass-photos",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --experimental-strip-types tests/*.test.ts",
-    "mock-nas": "node scripts/mock-nas.mjs"
+    "test": "node --test --experimental-strip-types tests/*.test.ts && cargo test --manifest-path server/Cargo.toml",
+    "mock-nas": "node scripts/mock-nas.mjs",
+    "build:nas": "next build && node scripts/build.mjs x86_64-unknown-linux-musl"
   },
   "dependencies": {
     "next": "^16.5.3",
@@ -19,11 +20,10 @@
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "esbuild": "^0.28.2",
     "sharp": "^0.35.6",
     "typescript": "^7.1.2"
   },
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.12"
   }
 }

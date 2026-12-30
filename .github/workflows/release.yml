@@ -17,10 +17,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: rustup target add x86_64-unknown-linux-musl
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
+      - run: npm run build:nas
       - run: tar -czf app.tar.gz -C dist .
       - if: github.event_name == 'push'
         run: gh release create "build-${{ github.run_number }}" app.tar.gz --target "$GITHUB_SHA" --title "Build ${{ github.run_number }}" --notes ""

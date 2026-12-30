@@ -4,9 +4,8 @@ set -eu
 cd "$(dirname "$0")"
 
 RELEASE=https://github.com/MahitMehta/synology-glass-photos/releases/latest/download/app.tar.gz
-NODE=${NODE:-/var/packages/Node.js_v22/target/usr/local/bin/node}
 
-running() { [ -f app.pid ] && grep -q server.mjs "/proc/$(cat app.pid)/cmdline" 2>/dev/null; }
+running() { [ -f app.pid ] && grep -q glass-photos "/proc/$(cat app.pid)/cmdline" 2>/dev/null; }
 
 stop() {
   if running; then
@@ -18,12 +17,11 @@ stop() {
 
 start() {
   if running; then echo "Already running."; return; fi
-  # A small heap keeps memory low. Lower priority leaves the NAS's own services first in line.
-  MALLOC_ARENA_MAX=2 UV_THREADPOOL_SIZE=2 nohup nice -n 5 "$NODE" \
-    --max-old-space-size=48 --max-semi-space-size=1 --env-file-if-exists=.env \
-    app/server.mjs >app.log 2>&1 </dev/null &
+  if [ -f .env ]; then set -a; . ./.env; set +a; fi
+  # Lower priority leaves the NAS's own services first in line.
+  nohup nice -n 5 app/glass-photos >app.log 2>&1 </dev/null &
   echo $! >app.pid
-  sleep 2
+  sleep 1
   status
 }
 
