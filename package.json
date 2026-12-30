@@ -1,6 +1,6 @@
 {
   "name": "synology-glass-photos",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "scripts": {
     "dev": "set -a; [ ! -f .env.local ] || . ./.env.local; set +a; PORT=3212 cargo run --manifest-path server/Cargo.toml & next dev -H 127.0.0.1 -p 3210; kill $!",

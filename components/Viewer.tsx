@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { flushSync } from "react-dom";
 import type { Engine } from "@/lib/client/engine";
 import type { Library } from "@/lib/client/library";
 import { thumbUrl, type Thumbs } from "@/lib/client/thumbs";
@@ -61,22 +62,24 @@ function Slide({ item, active, lib, thumbs }: { item: Item; active: boolean; lib
     };
   }, [item, lib, thumbs]);
 
-  if (item.k === "video" && active)
-    return (
-      <video
-        className="media"
-        controls
-        autoPlay
-        playsInline
-        poster={full ?? poster}
-        src={`/api/video?space=${lib.space}&id=${item.id}&unit=${item.u}&quality=${videoQuality(item)}`}
-      />
-    );
-  if (!poster && !full) return failed ? <p className="nopreview">No preview available for {item.fn}</p> : null;
-  return <img className="media" src={full ?? poster} alt={item.fn} draggable={false}
-      // Same box for the poster and the full image, so the swap is invisible.
-      style={{ aspectRatio: ratio, width: `min(100vw, calc(100dvh * ${ratio}))` }}
-    />;
+  const video = item.k === "video" && active;
+  if (!poster && !full && !video) return failed ? <p className="nopreview">No preview available for {item.fn}</p> : null;
+  // Each layer covers the one below only once it has something to show, so nothing blinks in between.
+  return (
+    <div className="media" style={{ "--ratio": ratio || 16 / 9 } as CSSProperties}>
+      {poster && <img src={poster} alt={full ? "" : item.fn} draggable={false} />}
+      {full && <img src={full} alt={item.fn} draggable={false} decoding="sync" />}
+      {video && (
+        <video
+          controls
+          autoPlay
+          playsInline
+          onLoadedMetadata={({ currentTarget: v }) => v.videoWidth && setRatio(v.videoWidth / v.videoHeight)}
+          src={`/api/video?space=${lib.space}&id=${item.id}&unit=${item.u}&quality=${videoQuality(item)}`}
+        />
+      )}
+    </div>
+  );
 }
 
 export function Viewer({
@@ -130,7 +133,7 @@ export function Viewer({
       const el = media();
       if (!el || opened.current) return false;
       const b = el.getBoundingClientRect();
-      if (b.width < 2 || (el instanceof HTMLImageElement && !el.complete)) return false;
+      if (b.width < 2) return false;
       opened.current = true;
       if (!calm())
         el.animate([tileFrame(el, start), { transform: "none", clipPath: "inset(0px 0px)" }], { duration: 380, easing: EASE });
@@ -195,12 +198,10 @@ export function Viewer({
       );
       setTrack(0);
       await anim?.finished.catch(() => {});
-      if (d) setIndex(next);
-      // Release after React has committed the new centre slide.
-      requestAnimationFrame(() => {
-        anim?.cancel();
-        moving.current = false;
-      });
+      // Recentre the slides and the track together. Any frame in between would show the wrong photo.
+      if (d) flushSync(() => setIndex(next));
+      anim?.cancel();
+      moving.current = false;
     },
     [index, lib],
   );
@@ -215,11 +216,6 @@ export function Viewer({
       prev();
       bump((n) => n + 1);
     };
-    for (const d of [2, -2]) {
-      const it = lib.items[index + d];
-      const size = it?.ck ? pickSize(it, "xl") : null;
-      if (size) new Image().src = thumbUrl(lib.space, it!, size);
-    }
     return () => {
       lib.onItems = prev;
     };
@@ -302,11 +298,13 @@ export function Viewer({
       <div className="backdrop" ref={back} />
       <div className="stage" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={toggleZoom}>
         <div className="track" ref={track}>
-          {[index - 1, index, index + 1].map((i) => {
+          {/* Two each way, so quick steps land on photos that are ready. Nearest first, to load in that order. */}
+          {[0, 1, -1, 2, -2].map((d) => {
+            const i = index + d;
             const it = lib.items[i];
             return it ? (
-              <div key={it.id} className={`slide ${i === index ? "active" : ""}`} style={{ left: `${(i - index) * 100}%` }}>
-                <Slide item={it} active={i === index} lib={lib} thumbs={thumbs} />
+              <div key={it.id} className={`slide ${d ? "" : "active"} ${it.k}`} style={{ left: `${d * 100}%` }}>
+                <Slide item={it} active={!d} lib={lib} thumbs={thumbs} />
               </div>
             ) : null;
           })}
