@@ -6,10 +6,18 @@ import type { Library } from "@/lib/client/library";
 import { thumbUrl, type Thumbs } from "@/lib/client/thumbs";
 import { pickSize, type Item } from "@/lib/types";
 import { Glass } from "./Glass";
+import { originalUrl, Share } from "./Share";
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const shortDateFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 const EASE = "cubic-bezier(.22,1,.36,1)";
+const MAX_ZOOM = 5;
+type Point = { x: number; y: number };
+const gap = (a: Point, b: Point) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+const clamp = (v: number, max: number) => Math.max(-max, Math.min(max, v));
+/** Past the limit, follow the finger at a third of its speed. */
+const resist = (v: number, max: number) => clamp(v, max) + (v - clamp(v, max)) / 3;
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Original if this browser can play it, else a version the NAS has already transcoded. */
@@ -22,9 +30,14 @@ function videoQuality(i: Item) {
   return ["orig_h264", "high", "medium", "low", "mobile"].find((q) => i.vq?.includes(q)) ?? "raw";
 }
 
-function Slide({ item, active, lib, thumbs }: { item: Item; active: boolean; lib: Library; thumbs: Thumbs }) {
+/** HEIC only opens in Safari. */
+const canShow = (name: string) =>
+  /\.(jpe?g|png|webp|gif)$/i.test(name) || (/\.hei[cf]$/i.test(name) && /^((?!chrom|android).)*safari/i.test(navigator.userAgent));
+
+function Slide({ item, active, zoomed, lib, thumbs }: { item: Item; active: boolean; zoomed: boolean; lib: Library; thumbs: Thumbs }) {
   const [poster, setPoster] = useState<string>();
   const [full, setFull] = useState<string>();
+  const [original, setOriginal] = useState<string>();
   const [failed, setFailed] = useState(false);
   const [ratio, setRatio] = useState(0);
 
@@ -62,6 +75,20 @@ function Slide({ item, active, lib, thumbs }: { item: Item; active: boolean; lib
     };
   }, [item, lib, thumbs]);
 
+  // Zoomed in, the NAS's preview looks soft, so bring in the real photo.
+  useEffect(() => {
+    if (!zoomed || item.k === "video" || !canShow(item.fn)) return;
+    let live = true;
+    const img = new Image();
+    img.src = originalUrl(lib.space, item);
+    img.decode().then(() => live && setOriginal(img.src), () => {});
+    return () => {
+      live = false;
+      if (!img.complete) img.src = "";
+      setOriginal(undefined);
+    };
+  }, [zoomed, item, lib]);
+
   const video = item.k === "video" && active;
   if (!poster && !full && !video) return failed ? <p className="nopreview">No preview available for {item.fn}</p> : null;
   // Each layer covers the one below only once it has something to show, so nothing blinks in between.
@@ -69,6 +96,7 @@ function Slide({ item, active, lib, thumbs }: { item: Item; active: boolean; lib
     <div className="media" style={{ "--ratio": ratio || 16 / 9 } as CSSProperties}>
       {poster && <img src={poster} alt={full ? "" : item.fn} draggable={false} />}
       {full && <img src={full} alt={item.fn} draggable={false} decoding="sync" />}
+      {original && <img src={original} alt="" draggable={false} decoding="sync" />}
       {video && (
         <video
           controls
@@ -97,6 +125,7 @@ export function Viewer({
 }) {
   const [index, setIndex] = useState(start);
   const [chrome, setChrome] = useState(true);
+  const [zoomed, setZoomed] = useState(false);
   const [, bump] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
@@ -191,6 +220,7 @@ export function Viewer({
       if (next < 0 || next >= lib.total || !lib.items[next]) d = 0;
       moving.current = true;
       view.current = { z: 1, x: 0, y: 0 };
+      setZoomed(false);
       const w = innerWidth;
       const anim = track.current?.animate(
         [{ transform: `translate(${from}px,0)` }, { transform: `translate(${-d * w}px,0)` }],
@@ -238,25 +268,81 @@ export function Viewer({
 
   /* ---------- gestures ---------- */
 
-  const g = useRef<{ x: number; y: number; ox: number; oy: number; t: number; axis: "" | "x" | "y" } | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ dist: number; z: number; px: number; py: number } | null>(null);
+  const g = useRef<{ x: number; y: number; ox: number; oy: number; t: number; axis: "" | "x" | "y"; video: boolean } | null>(null);
+  const lastTap = useRef({ t: 0, x: 0, y: 0 });
+
+  function place(x: number, y: number, z: number, glide = false) {
+    view.current = { x, y, z };
+    const el = track.current;
+    if (el && glide && !calm()) {
+      el.style.transition = `transform .3s ${EASE}`;
+      setTimeout(() => (el.style.transition = ""), 310);
+    } else if (el) el.style.transition = "";
+    setTrack(x, y, z);
+  }
+  /** How far the photo can move at this zoom before showing past its edge. */
+  function limits(z: number) {
+    const el = media();
+    return { x: Math.max(0, ((el?.offsetWidth ?? 0) * z - innerWidth) / 2), y: Math.max(0, ((el?.offsetHeight ?? 0) * z - innerHeight) / 2) };
+  }
+  /** After fingers lift: ease back inside the limits. */
+  function settle(x = view.current.x, y = view.current.y, z = view.current.z) {
+    z = Math.min(MAX_ZOOM, z);
+    if (z < 1.05) place(0, 0, (z = 1), true);
+    else {
+      const m = limits(z);
+      place(clamp(x, m.x), clamp(y, m.y), z, true);
+    }
+    setZoomed(z > 1);
+  }
+  function startDrag(p: { x: number; y: number }, axis: "" | "x" = "", video = false) {
+    g.current = { ...p, ox: view.current.x, oy: view.current.y, t: performance.now(), axis, video };
+  }
 
   function down(e: PointerEvent) {
-    if ((e.target as HTMLElement).closest("video") || e.button || moving.current) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    g.current = { x: e.clientX, y: e.clientY, ox: view.current.x, oy: view.current.y, t: performance.now(), axis: "" };
+    if (e.button || moving.current || closing.current) return;
+    const video = (e.target as HTMLElement).closest("video");
+    // Leave the player's own controls alone. Taps anywhere on a video are the player's too.
+    if (video && (pointers.current.size || e.clientY > video.getBoundingClientRect().bottom - 80)) return;
+    if (pointers.current.size > 1) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!video) e.currentTarget.setPointerCapture(e.pointerId);
+    const [a, b] = [...pointers.current.values()];
+    if (!b) return startDrag(a, "", !!video);
+    if (g.current?.video || !item || item.k === "video" || g.current?.axis === "y") return;
+    const { x, y, z } = g.current?.axis === "x" && view.current.z === 1 ? { x: 0, y: 0, z: 1 } : view.current;
+    // The point of the photo under the fingers, which should stay under them.
+    pinch.current = { dist: gap(a, b), z, px: ((a.x + b.x - innerWidth) / 2 - x) / z, py: ((a.y + b.y - innerHeight) / 2 - y) / z };
+    g.current = null;
   }
   function move(e: PointerEvent) {
+    const p = pointers.current.get(e.pointerId);
+    if (!p) return;
+    p.x = e.clientX;
+    p.y = e.clientY;
+    const n = pinch.current;
+    if (n) {
+      const [a, b] = [...pointers.current.values()];
+      if (!b) return;
+      const z = Math.max(0.7, Math.min(MAX_ZOOM * 1.2, (n.z * gap(a, b)) / n.dist));
+      return place((a.x + b.x - innerWidth) / 2 - n.px * z, (a.y + b.y - innerHeight) / 2 - n.py * z, z);
+    }
     const s = g.current;
-    if (!s) return;
+    if (!s || pointers.current.size > 1) return;
     const dx = e.clientX - s.x;
     const dy = e.clientY - s.y;
     if (view.current.z > 1) {
-      view.current.x = s.ox + dx;
-      view.current.y = s.oy + dy;
-      s.axis = Math.hypot(dx, dy) > 4 ? "x" : s.axis;
-      return setTrack(view.current.x, view.current.y, view.current.z);
+      if (Math.hypot(dx, dy) > 4) s.axis = "x";
+      const m = limits(view.current.z);
+      return place(resist(s.ox + dx, m.x), resist(s.oy + dy, m.y), view.current.z);
     }
-    if (!s.axis && Math.hypot(dx, dy) > 6) s.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    if (!s.axis && Math.hypot(dx, dy) > 8) {
+      s.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+      // Now it's a swipe, so the player shouldn't also get a click.
+      if (s.video) e.currentTarget.setPointerCapture(e.pointerId);
+    }
     if (s.axis === "x") setTrack(dx);
     if (s.axis === "y") {
       const p = Math.min(1, Math.abs(dy) / innerHeight);
@@ -265,6 +351,15 @@ export function Viewer({
     }
   }
   function up(e: PointerEvent) {
+    if (!pointers.current.delete(e.pointerId)) return;
+    if (pinch.current) {
+      pinch.current = null;
+      const [rest] = pointers.current.values();
+      // One finger left on a zoomed photo carries on as a drag.
+      if (rest && view.current.z > 1.05) startDrag(rest, "x");
+      else settle();
+      return;
+    }
     const s = g.current;
     g.current = null;
     if (!s) return;
@@ -272,31 +367,30 @@ export function Viewer({
     const dy = e.clientY - s.y;
     const v = 1 / Math.max(1, performance.now() - s.t);
     if (!s.axis) {
-      if (e.type === "pointerup") setChrome((c) => !c);
-    } else if (view.current.z > 1) return;
-    else if (s.axis === "x") void step(Math.abs(dx) > innerWidth * 0.3 || Math.abs(dx * v) > 0.45 ? -Math.sign(dx) : 0, dx);
-    else if (Math.abs(dy) > 110 || Math.abs(dy * v) > 0.6) void close();
+      if (e.type !== "pointerup" || s.video) return;
+      setChrome((c) => !c);
+      const now = performance.now();
+      const last = lastTap.current;
+      const twice = now - last.t < 300 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 40;
+      lastTap.current = { t: twice ? 0 : now, x: e.clientX, y: e.clientY };
+      if (twice && item && item.k !== "video") {
+        if (view.current.z > 1) settle(0, 0, 1);
+        else settle((innerWidth / 2 - e.clientX) * 1.5, (innerHeight / 2 - e.clientY) * 1.5, 2.5);
+      }
+    } else if (view.current.z > 1) settle();
+    else if (s.axis === "x") void step(e.type === "pointerup" && (Math.abs(dx) > innerWidth * 0.3 || Math.abs(dx * v) > 0.45) ? -Math.sign(dx) : 0, dx);
+    else if (e.type === "pointerup" && (Math.abs(dy) > 110 || Math.abs(dy * v) > 0.6)) void close();
     else {
-      setTrack(0);
+      place(0, 0, 1, true);
       if (back.current) back.current.style.opacity = "";
     }
-  }
-  function toggleZoom(e: { clientX: number; clientY: number; target: EventTarget }) {
-    if ((e.target as HTMLElement).closest("video,button")) return;
-    const z = view.current.z > 1 ? 1 : 2.5;
-    view.current = z === 1 ? { z, x: 0, y: 0 } : { z, x: (innerWidth / 2 - e.clientX) * (z - 1), y: (innerHeight / 2 - e.clientY) * (z - 1) };
-    if (track.current) {
-      track.current.style.transition = calm() ? "" : `transform .3s ${EASE}`;
-      setTimeout(() => track.current && (track.current.style.transition = ""), 310);
-    }
-    setTrack(view.current.x, view.current.y, z);
   }
 
   const when = item ? item.t * 1000 : 0;
   return (
     <div className="viewer" role="dialog" aria-modal aria-label="Photo viewer" tabIndex={-1} ref={root}>
       <div className="backdrop" ref={back} />
-      <div className="stage" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onDoubleClick={toggleZoom}>
+      <div className="stage" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <div className="track" ref={track}>
           {/* Two each way, so quick steps land on photos that are ready. Nearest first, to load in that order. */}
           {[0, 1, -1, 2, -2].map((d) => {
@@ -304,7 +398,7 @@ export function Viewer({
             const it = lib.items[i];
             return it ? (
               <div key={it.id} className={`slide ${d ? "" : "active"} ${it.k}`} style={{ left: `${d * 100}%` }}>
-                <Slide item={it} active={!d} lib={lib} thumbs={thumbs} />
+                <Slide item={it} active={!d} zoomed={!d && zoomed} lib={lib} thumbs={thumbs} />
               </div>
             ) : null;
           })}
@@ -318,10 +412,11 @@ export function Viewer({
         </Glass>
         {item && (
           <Glass className="caption">
-            <strong>{dateFmt.format(when)}</strong>
+            <strong>{(innerWidth > 600 ? dateFmt : shortDateFmt).format(when)}</strong>
             <span>{timeFmt.format(when)}</span>
           </Glass>
         )}
+        {item && <Share key={item.id} item={item} space={lib.space} />}
         <Glass className="nav">
           <button aria-label="Previous" disabled={index === 0} onClick={() => void step(-1)}>
             <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>

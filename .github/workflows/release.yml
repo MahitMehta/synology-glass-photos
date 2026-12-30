@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# A late build must not replace a newer release.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest

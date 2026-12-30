@@ -35,7 +35,7 @@ const rawAlbum = (a) => ({
 });
 const thumbs = new Map();
 const VARIANTS = 90;
-const DIMS = { sm: 240, m: 320, xl: 1280 };
+const DIMS = { sm: 240, m: 320, xl: 1280, original: 3000 };
 
 async function thumb(id, size) {
   const v = id % VARIANTS;
@@ -152,6 +152,13 @@ const server = http.createServer(async (req, res) => {
     return res.end(await thumb(+p.id, JSON.parse(p.size)));
   }
   if (name.endsWith("Download.download")) {
+    const unit = JSON.parse(p.unit_id)[0];
+    if (!items.find((i) => i.id === unit)?.video) {
+      res.setHeader("content-type", "application/octet-stream");
+      const photo = await thumb(unit, "original");
+      res.setHeader("content-length", photo.length);
+      return res.end(photo);
+    }
     const buf = readFileSync(clip);
     const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "");
     res.setHeader("accept-ranges", "bytes");

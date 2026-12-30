@@ -71,6 +71,7 @@ pub async fn handle(req: Request<Incoming>, nas: Nas) -> Response<Content> {
         "GET /api/thumb" => thumb(&req, &nas).await,
         "POST /api/thumbs" => thumbs(req, &nas).await,
         "GET /api/video" => video(&req, &nas).await,
+        "GET /api/original" => original(&req, &nas).await,
         _ => return reply(StatusCode::NOT_FOUND, &json!({ "error": "not found" })),
     };
     result.unwrap_or_else(|e| match e {
@@ -592,11 +593,44 @@ async fn video(req: &Request<Incoming>, nas: &Nas) -> Reply {
     let range = text(req.headers(), header::RANGE);
     let src = nas.video(&space(req), id, unit, quality.as_deref(), &session(req)?, range).await?;
 
-    let mime = text(src.headers(), header::CONTENT_TYPE).filter(|t| t.starts_with("video/")).unwrap_or("video/mp4");
-    let mut res = Response::builder()
-        .status(src.status())
-        .header(header::CONTENT_TYPE, mime)
-        .header(header::CACHE_CONTROL, "private, no-store");
+    let mime = text(src.headers(), header::CONTENT_TYPE).filter(|t| t.starts_with("video/")).unwrap_or("video/mp4").to_owned();
+    pass_through(src, Response::builder().header(header::CONTENT_TYPE, mime).header(header::CACHE_CONTROL, "private, no-store"))
+}
+
+/// The untouched file, for saving, sharing and zooming in.
+async fn original(req: &Request<Incoming>, nas: &Nas) -> Reply {
+    let (unit, name) = (number(req, "unit")?, query(req, "name").unwrap_or_default());
+    check((1..=255).contains(&name.len()))?;
+    let range = text(req.headers(), header::RANGE);
+    let src = nas.video(&space(req), 0, unit, None, &session(req)?, range).await?;
+    let res = Response::builder()
+        .header(header::CONTENT_TYPE, mime_of(&name))
+        .header(header::CONTENT_DISPOSITION, format!("attachment; filename*=UTF-8''{}", percent(&name)))
+        .header(header::CACHE_CONTROL, "private, max-age=3600");
+    pass_through(src, res)
+}
+
+fn mime_of(name: &str) -> &'static str {
+    match name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
+        _ => "application/octet-stream",
+    }
+}
+
+fn percent(name: &str) -> String {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-._~".contains(&b);
+    name.bytes().map(|b| if plain(b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn pass_through(src: Response<Video>, res: hyper::http::response::Builder) -> Reply {
+    let mut res = res.status(src.status());
     for name in [header::CONTENT_LENGTH, header::CONTENT_RANGE, header::ACCEPT_RANGES] {
         if let Some(v) = src.headers().get(&name) {
             res = res.header(name, v);
@@ -608,6 +642,13 @@ async fn video(req: &Request<Incoming>, nas: &Nas) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_names_are_safe_in_headers() {
+        assert_eq!(percent("é a\r\n\"b.jpg"), "%C3%A9%20a%0D%0A%22b.jpg");
+        assert_eq!(mime_of("IMG_1.HEIC"), "image/heic");
+        assert_eq!(mime_of("page.html"), "application/octet-stream");
+    }
 
     #[test]
     fn dates() {

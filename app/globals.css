@@ -132,6 +132,7 @@ header h1 { margin: 0 auto 0 0; min-width: 0; overflow: hidden; text-overflow: e
 .viewer, .backdrop, .stage, .track { position: fixed; inset: 0; outline: none; }
 .backdrop { background: #000; }
 .stage { touch-action: none; user-select: none; overflow: hidden; }
+.stage video, .stage img { touch-action: none; }
 .slide { position: absolute; top: 0; width: 100%; height: 100%; display: grid; place-items: center; container-type: size; }
 /* Keeps the player's controls above the home indicator. */
 .slide.video { padding-bottom: env(safe-area-inset-bottom); }
@@ -140,13 +141,20 @@ header h1 { margin: 0 auto 0 0; min-width: 0; overflow: hidden; text-overflow: e
 .media > * { position: absolute; inset: 0; width: 100%; height: 100%; -webkit-user-drag: none; }
 .nopreview { color: #ddd; padding: 24px; }
 .viewer-bar { position: fixed; top: var(--top); left: var(--left); right: var(--right); display: flex; justify-content: space-between; align-items: center; gap: 10px; transition: opacity 0.2s; pointer-events: none; }
-.viewer-bar > * { pointer-events: auto; }
+.viewer-bar > .glass { pointer-events: auto; }
 .viewer-bar.hidden { opacity: 0; }
-.viewer-bar.hidden > * { pointer-events: none; }
+.viewer-bar.hidden > .glass { pointer-events: none; }
 .caption { padding: 5px 20px; text-align: center; line-height: 1.25; min-width: 0; }
 .caption strong { display: block; font-size: 14px; }
 .caption span { font-size: 12px; color: var(--dim); }
 .nav { display: flex; }
+.share { margin-left: auto; }
+.viewer-bar .caption { position: absolute; left: 50%; translate: -50% 0; max-width: calc(100% - 116px); white-space: nowrap; }
+.caption strong { overflow: hidden; text-overflow: ellipsis; }
+.note { position: absolute; top: 60px; left: 0; right: 0; display: grid; justify-items: center; pointer-events: none; }
+.note .glass { padding: 9px 18px; font-size: 14px; font-weight: 600; background: var(--solid); }
+.spinner { width: 20px; height: 20px; border-radius: 50%; border: 2.2px solid var(--press); border-top-color: currentColor; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { rotate: 1turn; } }
 
 /* Sign in */
 .login { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: #0b1020; }
@@ -167,9 +175,11 @@ header h1 { margin: 0 auto 0 0; min-width: 0; overflow: hidden; text-overflow: e
   .sep { margin: 0 4px; }
   header h1 { font-size: 24px; }
   .viewer-bar .nav { display: none; }
+  .caption { padding: 5px 14px; }
   .scrubber { width: 40px; }
 }
 @media (max-width: 350px) {
+  .caption strong { font-size: 13px; }
   .seg button { font-size: 13px; }
   .dock .icon { width: 38px; }
 }
